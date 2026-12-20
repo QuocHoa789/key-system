@@ -1,6 +1,6 @@
 # KeyForge — Secure License Infrastructure
 
-KeyForge là hệ thống quản lý license key trên React/Express/tRPC với MongoDB Atlas, public activation gate và dashboard admin Midnight Mint.
+KeyForge là hệ thống quản lý license key trên React/Express/tRPC với MongoDB Atlas, public activation gate và dashboard admin Prism.
 
 ## Tính năng
 
@@ -83,7 +83,7 @@ pnpm build
 
 ## Bản nâng cấp giao diện và bảo mật
 
-- Giao diện Midnight Mint, layout kích hoạt hai cột trên desktop và một cột trên điện thoại; các tab admin giữ chức năng hiện có.
+- Giao diện Dusk, trang kích hoạt và đăng nhập độc lập, thanh điều hướng ngang trên desktop và dưới màn hình trên mobile, quản lý license dạng thẻ; giữ nguyên các API, chức năng và cấu hình môi trường.
 - Cookie HttpOnly, SameSite=Lax; Secure trong production. Phiên admin dùng token ngẫu nhiên, chỉ lưu HMAC của token trong MongoDB, hết hạn sau 8 giờ và bị thu hồi khi logout. Đổi mật khẩu hoặc secret vô hiệu hóa phiên admin cũ. Người dùng phải đăng nhập lại sau nâng cấp.
 - Middleware kiểm tra Origin và header `X-KeyForge-Request: 1` với các thao tác ghi tRPC và file, tắt batch tRPC để hạn chế lách giới hạn số request. Frontend đã gửi header tự động. Nếu có client quản trị riêng cần gửi header này và dùng từng procedure riêng. REST `/api/v1/license/*` giữ nguyên định dạng.
 - File raw vẫn truy cập bằng URL hiện có khi bật, luôn trả text/plain, nosniff, CSP sandbox, no-store. File là công khai theo thiết kế; không upload bí mật. File từng được cache hoặc tải về trước đây không thể thu hồi từ bên nhận. Việc chỉnh sửa file vẫn sinh raw ID mới như phiên bản cũ.
