@@ -380,3 +380,21 @@ body{font-size:16px}
 .wallet:not(.compact) .identity{width:68%}
 @media(min-width:761px){.compact .status-badge{grid-area:1/3}.compact .form-art{grid-area:1/1}.compact .expand{grid-area:1/5}}
 @media(max-width:760px){.wallet:not(.compact) .form-art{max-width:118px;top:18px}.wallet:not(.compact) .identity{width:67%}}
+
+/* The file editor is portalled to body, outside the animated file list. */
+.editor-overlay{z-index:90;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);overscroll-behavior:contain}
+.editor-overlay .code-editor-modal{min-width:0;max-height:100%;overscroll-behavior:contain;outline:none}
+.code-editor-modal .form-stack{grid-template-columns:minmax(0,1fr)}
+.code-editor-modal .modal-head h2{margin:0}
+.code-editor-modal .modal-head button{flex:none}
+.code-editor-modal .activation-result{overflow-wrap:anywhere}
+.code-editor-modal .activation-result button{flex:none;text-decoration:underline}
+@media(max-width:760px){
+ .editor-overlay{padding:10px}
+ .editor-overlay .code-editor-modal{padding:16px}
+ .code-editor-modal .modal-head h2{font-size:21px}
+ .code-editor-modal .form-stack{gap:12px;margin-top:16px}
+ .code-editor-modal .code-editor-textarea{font-size:16px;min-height:135px;height:36dvh;padding:10px}
+ .code-editor-modal .modal-actions{flex-wrap:wrap}
+ .code-editor-modal .modal-actions button{padding-inline:12px}
+}

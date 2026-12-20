@@ -1,3 +1,4 @@
+import * as Editor from "@radix-ui/react-dialog";
 
 import { useEffect, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
@@ -339,23 +340,28 @@ function CodeEditorPanel({ file, onClose, onSaved }: { file: { id: string; name:
   const [name, setName] = useState(file?.name ?? "script.lua");
   const [content, setContent] = useState(file?.content ?? "");
   const [busy, setBusy] = useState(Boolean(file?.id));
+  const [readError, setReadError] = useState("");
+  const [retry, setRetry] = useState(0);
   const isEditing = Boolean(file?.id);
 
   useEffect(() => {
     if (!file?.id) return;
+    setBusy(true);
+    setReadError("");
     let cancelled = false;
     void fetch(`/api/files/admin/${file.id}/content`, { credentials: "include" })
       .then(async response => {
         const data = await response.json() as { content?: string; error?: string };
-        if (!response.ok) throw new Error(data.error || "Không thể đọc nội dung file.");
+        if (!response.ok || typeof data.content !== "string") throw new Error(data.error || "Không thể đọc nội dung file.");
         if (!cancelled) setContent(data.content ?? "");
       })
-      .catch(error => { if (!cancelled) toast.error(error instanceof Error ? error.message : "Không thể đọc nội dung file."); })
+      .catch(error => { if (!cancelled) setReadError(error instanceof Error ? error.message : "Không thể đọc nội dung file."); })
       .finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
-  }, [file?.id]);
+  }, [file?.id, retry]);
 
   async function save() {
+    if (busy || readError) return;
     const trimmedName = name.trim();
     if (!trimmedName) return toast.error("Nhập tên file.");
     if (!content) return toast.error("Code không được để trống.");
@@ -373,12 +379,19 @@ function CodeEditorPanel({ file, onClose, onSaved }: { file: { id: string; name:
     finally { setBusy(false); }
   }
 
-  return <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}><div className="modal-card code-editor-modal" role="dialog" aria-modal="true">
-    <div className="modal-head"><div><div className="eyebrow"><Code2 size={13} /> {isEditing ? "CHỈNH SỬA FILE" : "DÁN MÃ NGUỒN"}</div><h2>{isEditing ? "Chỉnh sửa mã nguồn" : "Tạo file mới"}</h2></div><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18} /></button></div>
-    <p className="modal-copy">Dán code trực tiếp, chỉnh sửa rồi lưu lên MongoDB GridFS. File tối đa 10 MB.</p>
-    <div className="form-stack"><div><label className="field-label">Tên tệp <span>.lua / .js / .txt...</span></label><input className="text-input" value={name} onChange={event => setName(event.target.value)} placeholder="script.lua" disabled={busy && isEditing} /></div><div><label className="field-label">Mã nguồn</label><textarea className="code-editor-textarea" value={content} onChange={event => setContent(event.target.value)} placeholder="Dán source code vào đây..." spellCheck={false} disabled={busy && isEditing} autoFocus={!isEditing} /></div></div>
-    <div className="code-editor-footer"><span>{content.length.toLocaleString("vi-VN")} ký tự</span><div className="modal-actions"><Button variant="outline" onClick={onClose}>Hủy</Button><Button onClick={() => void save()} disabled={busy || !content.trim()}>{busy ? <RefreshCw size={16} className="spin" /> : isEditing ? <Save size={16} /> : <ClipboardPaste size={16} />} {busy ? "Đang xử lý..." : isEditing ? "Lưu và tải lên" : "Tải lên"}</Button></div></div>
-  </div></div>;
+  return <Editor.Root open onOpenChange={open => { if (!open) onClose(); }}>
+    <Editor.Portal>
+      <Editor.Overlay className="modal-backdrop editor-overlay">
+        <Editor.Content className="modal-card code-editor-modal" onOpenAutoFocus={event => event.preventDefault()}>
+    <div className="modal-head"><div><div className="eyebrow"><Code2 size={13} /> {isEditing ? "CHỈNH SỬA FILE" : "DÁN MÃ NGUỒN"}</div><Editor.Title>{isEditing ? "Chỉnh sửa mã nguồn" : "Tạo file mới"}</Editor.Title></div><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18} /></button></div>
+    <Editor.Description className="modal-copy">Dung lượng tối đa 10 MB.</Editor.Description>
+    {readError && <div role="alert" className="activation-result result-error">{readError} <button onClick={() => setRetry(n => n + 1)}>Thử lại</button></div>}
+    <div className="form-stack"><div><label className="field-label">Tên tệp <span>.lua / .js / .txt...</span></label><input aria-label="Tên tệp" className="text-input" value={name} onChange={event => setName(event.target.value)} placeholder="script.lua" disabled={busy || !!readError} /></div><div><label className="field-label">Mã nguồn</label><textarea className="code-editor-textarea" value={content} onChange={event => setContent(event.target.value)} placeholder="Dán source code vào đây..." spellCheck={false} disabled={busy || !!readError} aria-label="Mã nguồn" /></div></div>
+    <div className="code-editor-footer"><span>{content.length.toLocaleString("vi-VN")} ký tự</span><div className="modal-actions"><Button variant="outline" onClick={onClose}>Hủy</Button><Button onClick={() => void save()} disabled={busy || !!readError || !content.trim()}>{busy ? <RefreshCw size={16} className="spin" /> : isEditing ? <Save size={16} /> : <ClipboardPaste size={16} />} {busy ? "Đang xử lý..." : isEditing ? "Lưu và tải lên" : "Tải lên"}</Button></div></div>
+        </Editor.Content>
+      </Editor.Overlay>
+    </Editor.Portal>
+  </Editor.Root>;
 }
 
 function FilesView() {
