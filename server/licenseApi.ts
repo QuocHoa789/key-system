@@ -57,7 +57,7 @@ async function createLicenseToken(keyId: number, deviceId: string) {
 }
 
 async function readLicenseToken(token: string) {
-  const result = await jwtVerify(token, tokenSecret(), { algorithms: ["HS256"], issuer: LICENSE_ISSUER });
+  const result = await jwtVerify(token, tokenSecret(), { algorithms: ["HS256"], issuer: LICENSE_ISSUER, requiredClaims: ["exp", "iat"] });
   const keyId = result.payload.keyId;
   const deviceId = result.payload.deviceId;
   if (result.payload.scope !== "license" || typeof keyId !== "number" || typeof deviceId !== "string") throw new Error("Invalid license token claims");
@@ -81,7 +81,7 @@ function publicStatus(key: Awaited<ReturnType<typeof getLicenseKeyByCode>>) {
 }
 
 function clientIp(req: Request) {
-  return req.ip || req.headers["x-forwarded-for"]?.toString().split(",")[0]?.trim() || null;
+  return req.ip || null;
 }
 
 export function registerLicenseApi(app: Express) {

@@ -1,48 +1,42 @@
-import { timingSafeEqual } from "node:crypto";
-import { jwtVerify, SignJWT } from "jose";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { getDb } from "../db";
 import type { User } from "../../drizzle/schema";
 import { ONE_YEAR_MS } from "@shared/const";
 import { ENV } from "./env";
 
 export const ADMIN_SESSION_COOKIE = "keyforge_admin_session";
 export const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-const ADMIN_SESSION_ISSUER = "keyforge-admin";
-
-function secretKey() {
-  if (!ENV.cookieSecret) throw new Error("MANUS_JWT_SECRET is unavailable");
-  return new TextEncoder().encode(ENV.cookieSecret);
+type StoredSession = { _id: string; expiresAt: Date };
+function sessionId(token: string) {
+  return createHmac("sha256", ENV.cookieSecret).update(ENV.adminPassword).update("\0").update(token).digest("hex");
 }
-
 export function isAdminPasswordValid(password: string) {
-  const configured = ENV.adminPassword;
-  if (!configured || !password) return false;
-  const providedBuffer = Buffer.from(password);
-  const configuredBuffer = Buffer.from(configured);
-  return providedBuffer.length === configuredBuffer.length && timingSafeEqual(providedBuffer, configuredBuffer);
+  if (!ENV.adminPassword || !password) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(password), digest(ENV.adminPassword));
 }
-
 export async function createAdminSession() {
-  return new SignJWT({
-    sub: "password-admin",
-    appId: ENV.appId,
-    role: "admin",
-    name: "quochoa",
-  })
-    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
-    .setIssuer(ADMIN_SESSION_ISSUER)
-    .setIssuedAt()
-    .setExpirationTime(Math.floor((Date.now() + ADMIN_SESSION_TTL_MS) / 1000))
-    .sign(secretKey());
+  if (!ENV.cookieSecret || !ENV.adminPassword) throw new Error("Admin authentication not configured");
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  const token = randomBytes(32).toString("base64url");
+  await db.collection<StoredSession>("adminSessions").insertOne({
+    _id: sessionId(token), expiresAt: new Date(Date.now() + ADMIN_SESSION_TTL_MS),
+  });
+  return token;
 }
-
 export async function verifyAdminSession(token: string | undefined | null) {
-  if (!token) return false;
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token) || !ENV.cookieSecret || !ENV.adminPassword) return false;
   try {
-    const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"], issuer: ADMIN_SESSION_ISSUER });
-    return payload.sub === "password-admin" && payload.appId === ENV.appId && payload.role === "admin";
-  } catch {
-    return false;
-  }
+    const db = await getDb();
+    return Boolean(await db?.collection<StoredSession>("adminSessions").findOne({ _id: sessionId(token), expiresAt: { $gt: new Date() } }));
+  } catch { return false; }
+}
+export async function revokeAdminSession(token: string | undefined | null) {
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return;
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  await db.collection<StoredSession>("adminSessions").deleteOne({ _id: sessionId(token) });
 }
 
 export function buildPasswordAdminUser(): User {

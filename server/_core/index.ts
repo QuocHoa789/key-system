@@ -9,7 +9,7 @@ import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { registerLicenseApi } from "../licenseApi";
-import { fileUploadLimit, registerFileApi } from "../fileApi";
+import { fileUploadLimit, registerFileApi, requireAdmin } from "../fileApi";
 import { createContext } from "./context";
 import { ENV } from "./env";
 import { serveStatic, setupVite } from "./vite";
@@ -43,8 +43,8 @@ function applyCors(req: express.Request, res: express.Response, next: express.Ne
   if (origin && ENV.corsOrigins.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, X-KeyForge-Request, X-File-Name, X-Original-Name");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     res.append("Vary", "Origin");
   }
   if (req.method === "OPTIONS") return res.sendStatus(origin && ENV.corsOrigins.includes(origin) ? 204 : 403);
@@ -60,7 +60,7 @@ function securityHeaders() {
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
         imgSrc: ["'self'", "data:", "blob:", "https:"],
-        connectSrc: ["'self'", "https:"],
+        connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
@@ -78,31 +78,54 @@ async function startServer() {
   const app = express();
   const server = createServer(app);
   app.disable("x-powered-by");
-  app.set("trust proxy", 1);
+  // Set to 1 on Render only when direct access is impossible.
+  const proxyHops = Number(process.env.TRUST_PROXY_HOPS ?? "0");
+  if (!Number.isInteger(proxyHops) || proxyHops < 0 || proxyHops > 5) throw new Error("Invalid TRUST_PROXY_HOPS");
+  app.set("trust proxy", proxyHops);
+  if (ENV.isProduction && (ENV.cookieSecret.length < 32 || ENV.adminPassword.length < 12)) {
+    throw new Error("Production requires MANUS_JWT_SECRET (32+ characters) and ADMIN_PASSWORD (12+ characters)");
+  }
   app.use(securityHeaders());
   app.use((req, res, next) => {
-    const requestId = req.get("x-request-id")?.slice(0, 80) || crypto.randomUUID();
+    const requestId = crypto.randomUUID();
     res.setHeader("X-Request-ID", requestId);
     res.locals.requestId = requestId;
     next();
   });
   app.use(applyCors);
-  app.use("/api/files/upload", express.raw({ type: "*/*", limit: fileUploadLimit }));
-  app.use("/api/files/admin/:id/content", express.raw({ type: "*/*", limit: fileUploadLimit }));
-  registerFileApi(app);
-  app.use(express.json({ limit: "1mb" }));
-  app.use(express.urlencoded({ limit: "64kb", extended: true }));
   app.use("/api", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();
   });
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
   app.get("/api/platform/config.js", (_req, res) => {
-    res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
+    res.type("application/javascript").send(publicPlatformScript());
   });
   app.use("/api", apiRateLimit);
+  // Browser mutations must use a custom header; cross-origin forms cannot send it.
+  app.use(["/api/trpc", "/api/files"], (req, res, next) => {
+    if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+    const origin = req.get("origin");
+    const ownOrigin = process.env.APP_ORIGIN || `${req.protocol}://${req.get("host")}`;
+    if (req.get("X-KeyForge-Request") !== "1" ||
+        (origin && origin !== ownOrigin && !ENV.corsOrigins.includes(origin))) {
+      return res.status(403).json({ error: "Cross-origin request denied" });
+    }
+    next();
+  });
   app.use("/api/trpc/admin.login", loginRateLimit);
   app.use("/api/trpc/keys.activate", activationRateLimit);
+  const authorizeFileWrite: express.RequestHandler = async (req, res, next) => {
+    try {
+      if (!(await requireAdmin(req))) return res.status(403).json({ error: "Admin access required" });
+      next();
+    } catch (error) { next(error); }
+  };
+  app.post("/api/files/upload", authorizeFileWrite, express.raw({ type: "*/*", limit: fileUploadLimit }));
+  app.put("/api/files/admin/:id/content", authorizeFileWrite, express.raw({ type: "*/*", limit: fileUploadLimit }));
+  registerFileApi(app);
+  app.use(express.json({ limit: "64kb" }));
+  app.use(express.urlencoded({ limit: "64kb", extended: false }));
   registerLicenseApi(app);
   registerOAuthRoutes(app);
   app.use(
@@ -110,6 +133,7 @@ async function startServer() {
     createExpressMiddleware({
       router: appRouter,
       createContext,
+      allowBatching: false,
     })
   );
   if (ENV.isProduction) {
@@ -124,7 +148,8 @@ async function startServer() {
     if (error instanceof SyntaxError && "body" in error) {
       return res.status(400).json({ error: "Malformed JSON", requestId });
     }
-    console.error(`[${requestId}] Unhandled request error`, error instanceof Error ? error.message : error);
+    if ((error as { status?: number })?.status === 413) return res.status(413).json({ error: "Request too large", requestId });
+    console.error(`[${requestId}] Unhandled request error`);
     return res.status(500).json({ error: "Internal server error", requestId });
   });
 

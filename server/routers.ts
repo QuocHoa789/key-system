@@ -1,3 +1,4 @@
+import { parse as parseCookieHeader } from "cookie";
 import { randomInt } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -16,11 +17,11 @@ import {
 import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, publicProcedure, router } from "./_core/trpc";
 import { getSessionCookieOptions } from "./_core/cookies";
-import { ADMIN_SESSION_COOKIE, ADMIN_SESSION_MAX_AGE, createAdminSession, isAdminPasswordValid } from "./_core/adminAuth";
+import { ADMIN_SESSION_COOKIE, ADMIN_SESSION_MAX_AGE, createAdminSession, isAdminPasswordValid, revokeAdminSession } from "./_core/adminAuth";
 import { COOKIE_NAME } from "@shared/const";
 
 const statusSchema = z.enum(["unactivated", "active", "exhausted", "expired", "revoked"]);
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
 
 const KEY_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -31,18 +32,6 @@ function generateKey() {
 function publicKeyView(key: Awaited<ReturnType<typeof getLicenseKeyById>> | undefined) {
   if (!key) throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy key." });
   return { ...key, status: getKeyStatus(key) };
-}
-
-function canAttemptLogin(ip: string) {
-  const now = Date.now();
-  const entry = loginAttempts.get(ip);
-  if (!entry || entry.resetAt <= now) {
-    loginAttempts.set(ip, { count: 1, resetAt: now + 15 * 60_000 });
-    return true;
-  }
-  if (entry.count >= 8) return false;
-  entry.count += 1;
-  return true;
 }
 
 export const appRouter = router({
@@ -59,8 +48,6 @@ export const appRouter = router({
     login: publicProcedure
       .input(z.object({ password: z.string().min(1).max(256) }))
       .mutation(async ({ ctx, input }) => {
-        const ip = ctx.req.ip ?? "unknown";
-        if (!canAttemptLogin(ip)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Quá nhiều lần thử. Vui lòng thử lại sau 15 phút." });
         if (!isAdminPasswordValid(input.password)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Mật khẩu admin không chính xác." });
         const token = await createAdminSession();
         ctx.res.cookie(ADMIN_SESSION_COOKIE, token, {
@@ -69,9 +56,10 @@ export const appRouter = router({
         });
         return { success: true } as const;
       }),
-    logout: publicProcedure.mutation(({ ctx }) => {
+    logout: publicProcedure.mutation(async ({ ctx }) => {
+      await revokeAdminSession(parseCookieHeader(ctx.req.headers.cookie ?? "")[ADMIN_SESSION_COOKIE]);
       const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(ADMIN_SESSION_COOKIE, { ...cookieOptions, maxAge: -1 });
+      ctx.res.clearCookie(ADMIN_SESSION_COOKIE, cookieOptions);
       return { success: true } as const;
     }),
   }),
@@ -82,7 +70,7 @@ export const appRouter = router({
         const result = await activateLicenseKey({
           key: input.key.toLowerCase(),
           fingerprint: input.fingerprint,
-          ipAddress: ctx.req.ip ?? ctx.req.headers["x-forwarded-for"]?.toString().split(",")[0] ?? null,
+          ipAddress: ctx.req.ip ?? null,
           userAgent: ctx.req.headers["user-agent"] ?? null,
         });
         if (result.reason === "invalid") return { ok: false, code: "invalid", message: "Key không tồn tại hoặc đã nhập sai." };
@@ -93,7 +81,7 @@ export const appRouter = router({
           ok: true,
           code: result.reason,
           message: result.reason === "already_active" ? "Thiết bị này đã được kích hoạt trước đó." : "Kích hoạt thành công. Key đã sẵn sàng.",
-          key: publicKeyView(result.key),
+          key: { status: getKeyStatus(result.key!), expiresAt: result.key!.expiresAt, usedCount: result.key!.usedCount, maxUses: result.key!.maxUses },
         };
       }),
     summary: adminProcedure.query(async () => {
@@ -117,7 +105,7 @@ export const appRouter = router({
       };
     }),
     list: adminProcedure
-      .input(z.object({ search: z.string().optional(), status: statusSchema.optional() }).optional())
+      .input(z.object({ search: z.string().max(160).optional(), status: statusSchema.optional() }).optional())
       .query(async ({ input }) => {
         const keys = await listLicenseKeys();
         const search = input?.search?.trim().toLowerCase();
@@ -142,12 +130,11 @@ export const appRouter = router({
         if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy key." });
         const nextMaxUses = input.maxUses ?? current.maxUses;
         const nextExpiry = input.expiresAt === undefined ? current.expiresAt : input.expiresAt ? new Date(input.expiresAt) : null;
-        const nextStatus = current.status === "revoked" ? "revoked" : getKeyStatus({ ...current, maxUses: nextMaxUses, expiresAt: nextExpiry });
+        if (nextMaxUses < current.usedCount) throw new TRPCError({ code: "BAD_REQUEST", message: "Giới hạn không thể thấp hơn số lượt đã dùng." });
         const updated = await updateLicenseKey(input.id, {
           label: input.label,
           maxUses: input.maxUses,
           expiresAt: input.expiresAt === undefined ? undefined : nextExpiry,
-          status: nextStatus,
         });
         if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Không thể cập nhật key." });
         return publicKeyView(updated);

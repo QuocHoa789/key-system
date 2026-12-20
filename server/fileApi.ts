@@ -13,10 +13,10 @@ function safeFileName(value: string) {
   const base = path.basename(value).replace(/[^a-zA-Z0-9._-]/g, "-").replace(/-+/g, "-");
   if (!base || base === "." || base === "..") return null;
   if (!SAFE_EXTENSIONS.has(path.extname(base).toLowerCase())) return null;
-  return base.slice(0, 180);
+  return base.length <= 180 ? base : null;
 }
 
-async function requireAdmin(req: Request) {
+export async function requireAdmin(req: Request) {
   const adminToken = parseCookieHeader(req.headers.cookie ?? "")[ADMIN_SESSION_COOKIE];
   if (await verifyAdminSession(adminToken)) return true;
   try {
@@ -137,7 +137,7 @@ export function registerFileApi(app: Express) {
       const current = await db.collection("files.files").findOne({ _id: objectId });
       if (!current) return res.status(404).json({ error: "File not found" });
       const enabled = current.metadata?.enabled !== false;
-      const newId = await uploadGridFile(fileName, req.get("content-type")?.split(";", 1)[0] || "text/plain", body, enabled);
+      const newId = await uploadGridFile(fileName, "text/plain", body, enabled);
       await (await getBucket()).delete(objectId);
       const newIdText = newId.toHexString();
       return res.json({ id: newIdText, name: fileName, size: body.length, enabled, rawPath: `/api/files/raw/${newIdText}` });
@@ -157,11 +157,16 @@ export function registerFileApi(app: Express) {
       const file = await db.collection("files.files").findOne({ _id: objectId });
       if (!file) return res.status(404).json({ error: "File not found" });
       if (file.metadata?.enabled === false) return res.status(404).json({ error: "File is disabled" });
-      const contentType = typeof file.metadata?.contentType === "string" ? file.metadata.contentType : "text/plain";
-      res.setHeader("Content-Type", contentType);
+      // Raw hosting is text-only, never executable browser content.
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Content-Disposition", "inline");
-      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-      return (await getBucket()).openDownloadStream(objectId).pipe(res);
+      res.setHeader("Cache-Control", "no-store, max-age=0");
+      const stream = (await getBucket()).openDownloadStream(objectId);
+      stream.on("error", () => { if (res.headersSent) res.destroy(); else res.status(404).end(); });
+      res.on("close", () => stream.destroy());
+      return stream.pipe(res);
     } catch (error) {
       console.error("[Files] raw download failed", error instanceof Error ? error.message : error);
       return res.status(404).json({ error: "File not found" });
@@ -174,7 +179,7 @@ export function registerFileApi(app: Express) {
     next();
   }, async (req, res) => {
     const fileName = safeFileName(req.get("x-file-name") ?? "");
-    const contentType = (req.get("content-type") ?? "text/plain").split(";", 1)[0].trim().toLowerCase() || "text/plain";
+    const contentType = "text/plain";
     const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     if (!fileName) return res.status(400).json({ error: "Unsupported or invalid file name" });
     if (body.length === 0) return res.status(400).json({ error: "File is empty" });

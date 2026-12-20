@@ -15,16 +15,10 @@ export async function createContext(
 ): Promise<TrpcContext> {
   let user: User | null = null;
 
-  try {
-    user = await sdk.authenticateRequest(opts.req);
-  } catch (error) {
-    // Authentication is optional for public procedures.
-    user = null;
-  }
-
-  if (!user) {
-    const adminToken = parseCookieHeader(opts.req.headers.cookie ?? "")[ADMIN_SESSION_COOKIE];
-    if (await verifyAdminSession(adminToken)) user = buildPasswordAdminUser();
+  const adminToken = parseCookieHeader(opts.req.headers.cookie ?? "")[ADMIN_SESSION_COOKIE];
+  if (await verifyAdminSession(adminToken)) user = buildPasswordAdminUser();
+  else {
+    try { user = await sdk.authenticateRequest(opts.req); } catch { user = null; }
   }
 
   return {
