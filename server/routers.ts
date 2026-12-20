@@ -53,7 +53,11 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         if (!ENV.cookieSecret || !ENV.adminPassword) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Đăng nhập admin chưa được cấu hình trên server." });
         if (!isAdminPasswordValid(input.password)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Mật khẩu admin không chính xác." });
-        const token = await createAdminSession();
+        let token: string;
+        try { token = await createAdminSession(); }
+        catch {
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Không thể tạo phiên đăng nhập. Kiểm tra kết nối và quyền MongoDB." });
+        }
         ctx.res.cookie(ADMIN_SESSION_COOKIE, token, {
           ...getSessionCookieOptions(ctx.req),
           maxAge: ADMIN_SESSION_MAX_AGE,

@@ -96,7 +96,7 @@ pnpm build
 
 1. Sao lưu database và source cũ; đưa source phiên bản này lên repo/Render.
 2. Giữ `ADMIN_PASSWORD` và `MANUS_JWT_SECRET` hiện có nếu đã cấu hình. Khuyến nghị mật khẩu 12+ ký tự và secret ngẫu nhiên 32+ ký tự (có thể tạo bằng `openssl rand -hex 32`); độ dài ngắn hơn chỉ tạo cảnh báo, không dừng server. Nếu biến chưa có giá trị, chức năng liên quan bị vô hiệu hóa để bảo đảm an toàn. Nếu đổi secret, token license đã cấp phải được cấp lại.
-3. Đặt `APP_ORIGIN` đúng URL HTTPS công khai (không có dấu / cuối). Chỉ đặt `TRUST_PROXY_HOPS=1` nếu đúng một proxy tin cậy đứng trước server và không có đường truy cập trực tiếp; nếu không, điều chỉnh theo topology thực tế. `CORS_ORIGINS` chỉ gồm các origin thực sự tin cậy.
+3. Render tự cấp `RENDER_EXTERNAL_URL`; server dùng biến đó để kiểm tra origin HTTPS, kể cả khi kết nối nội bộ là HTTP. Không cần đặt thêm `APP_ORIGIN` với domain mặc định. Nếu dùng domain riêng, đặt `APP_ORIGIN` đúng URL HTTPS công khai. Chỉ đặt `TRUST_PROXY_HOPS=1` nếu đúng một proxy tin cậy đứng trước server và không có đường truy cập trực tiếp; nếu không, điều chỉnh theo topology thực tế. `CORS_ORIGINS` chỉ gồm các origin thực sự tin cậy.
 4. Giữ `MONGODB_URI` và `MONGODB_DB_NAME` cũ; đảm bảo MongoDB Atlas/replica set có quyền tạo index, dùng transaction và đủ quyền đọc/ghi. Tự động tạo collection/TTL index adminSessions khi kết nối.
 5. Build/deploy, kiểm tra health, login, tạo key thử, activate trên một thiết bị, reset HWID và bật/tắt raw file. Chỉ thực hiện kiểm thử DB trên key thử nghiệm trước khi dùng dữ liệu thật.
 

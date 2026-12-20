@@ -11,6 +11,7 @@ import { registerLicenseApi } from "../licenseApi";
 import { fileUploadLimit, registerFileApi, requireAdmin } from "../fileApi";
 import { createContext } from "./context";
 import { ENV } from "./env";
+import { allowedMutationOrigin, sendApiError } from "./requestSecurity";
 import { serveStatic, setupVite } from "./vite";
 
 const apiRateLimit = rateLimit({
@@ -18,7 +19,7 @@ const apiRateLimit = rateLimit({
   limit: 240,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: { error: "Too many requests. Please try again later." },
+  handler: (req, res) => { sendApiError(req, res, 429, "Quá nhiều yêu cầu. Vui lòng thử lại sau."); },
 });
 
 const loginRateLimit = rateLimit({
@@ -26,7 +27,7 @@ const loginRateLimit = rateLimit({
   limit: 10,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: { error: "Too many login attempts. Please try again later." },
+  handler: (req, res) => { sendApiError(req, res, 429, "Quá nhiều lần đăng nhập. Vui lòng thử lại sau 15 phút."); },
 });
 
 const activationRateLimit = rateLimit({
@@ -34,7 +35,7 @@ const activationRateLimit = rateLimit({
   limit: 60,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: { error: "Too many activation attempts. Please try again later." },
+  handler: (req, res) => { sendApiError(req, res, 429, "Quá nhiều lượt kích hoạt. Vui lòng thử lại sau."); },
 });
 
 function applyCors(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -105,11 +106,8 @@ async function startServer() {
   // Browser mutations must use a custom header; cross-origin forms cannot send it.
   app.use(["/api/trpc", "/api/files"], (req, res, next) => {
     if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
-    const origin = req.get("origin");
-    const ownOrigin = process.env.APP_ORIGIN || `${req.protocol}://${req.get("host")}`;
-    if (req.get("X-KeyForge-Request") !== "1" ||
-        (origin && origin !== ownOrigin && !ENV.corsOrigins.includes(origin))) {
-      return res.status(403).json({ error: "Cross-origin request denied" });
+    if (req.get("X-KeyForge-Request") !== "1" || !allowedMutationOrigin(req)) {
+      return sendApiError(req, res, 403, "Yêu cầu bị chặn: origin không hợp lệ hoặc phiên bản web đã cũ. Hãy tải lại trang.");
     }
     next();
   });
@@ -146,11 +144,11 @@ async function startServer() {
     if (res.headersSent) return next(error);
     const requestId = res.locals.requestId || "unknown";
     if (error instanceof SyntaxError && "body" in error) {
-      return res.status(400).json({ error: "Malformed JSON", requestId });
+      return sendApiError(req, res, 400, "Dữ liệu yêu cầu không hợp lệ.");
     }
-    if ((error as { status?: number })?.status === 413) return res.status(413).json({ error: "Request too large", requestId });
+    if ((error as { status?: number })?.status === 413) return sendApiError(req, res, 413, "Yêu cầu quá lớn.");
     console.error(`[${requestId}] Unhandled request error`);
-    return res.status(500).json({ error: "Internal server error", requestId });
+    return sendApiError(req, res, 500, "Máy chủ gặp lỗi. Vui lòng thử lại.");
   });
 
   const port = Number(process.env.PORT || "3000");
