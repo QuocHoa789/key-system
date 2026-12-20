@@ -2,7 +2,6 @@ import type { CreateExpressContextOptions } from "@trpc/server/adapters/express"
 import { parse as parseCookieHeader } from "cookie";
 import type { User } from "../../drizzle/schema";
 import { ADMIN_SESSION_COOKIE, buildPasswordAdminUser, verifyAdminSession } from "./adminAuth";
-import { sdk } from "./sdk";
 
 export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
@@ -17,9 +16,6 @@ export async function createContext(
 
   const adminToken = parseCookieHeader(opts.req.headers.cookie ?? "")[ADMIN_SESSION_COOKIE];
   if (await verifyAdminSession(adminToken)) user = buildPasswordAdminUser();
-  else {
-    try { user = await sdk.authenticateRequest(opts.req); } catch { user = null; }
-  }
 
   return {
     req: opts.req,

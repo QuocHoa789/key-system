@@ -3,7 +3,6 @@ import path from "node:path";
 import { ObjectId, GridFSBucket } from "mongodb";
 import { parse as parseCookieHeader } from "cookie";
 import { getDb } from "./db";
-import { sdk } from "./_core/sdk";
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from "./_core/adminAuth";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -18,13 +17,7 @@ function safeFileName(value: string) {
 
 export async function requireAdmin(req: Request) {
   const adminToken = parseCookieHeader(req.headers.cookie ?? "")[ADMIN_SESSION_COOKIE];
-  if (await verifyAdminSession(adminToken)) return true;
-  try {
-    const user = await sdk.authenticateRequest(req);
-    return user.role === "admin";
-  } catch {
-    return false;
-  }
+  return verifyAdminSession(adminToken);
 }
 
 async function getBucket() {

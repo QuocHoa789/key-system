@@ -30,7 +30,6 @@ Copy `.env.example` thành `.env` trong môi trường local. Không commit `.en
 - `ADMIN_PASSWORD`: mật khẩu dashboard admin.
 - `MANUS_JWT_SECRET`: secret random dùng để ký session cookie.
 - `CORS_ORIGINS`: danh sách origin cách nhau bằng dấu phẩy; chỉ thêm domain tin cậy.
-- `MANUS_PROJECT_ID`, `MANUS_OAUTH_API_URL`, `OWNER_OPEN_ID`: chỉ cần khi dùng Manus OAuth.
 
 ## Raw file hosting
 
@@ -91,12 +90,12 @@ pnpm build
 - Redeem, reset và xóa key dùng transaction để đồng bộ lượt dùng và lịch sử; reset không bỏ blacklist. MongoDB phải là replica set (MongoDB Atlas hỗ trợ) hoặc sharded cluster, không dùng standalone.
 - Xóa debug collector, không chuyển cookie qua sessionStorage/Bearer trong frontend, ẩn stack trace lỗi production, giới hạn body và rate limit cả file API.
 - Rate limit theo IP hiện dùng bộ nhớ tiến trình. Nếu chạy nhiều instance, cần rate limit chung ở proxy hoặc kho dữ liệu dùng chung. Fingerprint/deviceId do client gửi và có thể giả mạo; không phải xác thực phần cứng tuyệt đối.
-- License key vẫn lưu như cũ để dashboard có thể copy key. Cần giới hạn quyền MongoDB, bật backup và không ghi key/URI vào log. Phiên Manus OAuth (nếu dùng) có thời hạn 8 giờ; logout OAuth xóa cookie, chưa có thu hồi token phía server.
+- License key vẫn lưu như cũ để dashboard có thể copy key. Cần giới hạn quyền MongoDB, bật backup và không ghi key/URI vào log. Đăng nhập chỉ dùng mật khẩu admin, không cần cấu hình OAuth.
 
 ### Triển khai lên Render
 
 1. Sao lưu database và source cũ; đưa source phiên bản này lên repo/Render.
-2. Đặt `ADMIN_PASSWORD` tối thiểu 12 ký tự, ưu tiên mật khẩu ngẫu nhiên dài; `MANUS_JWT_SECRET` tối thiểu 32 ký tự, có thể tạo bằng `openssl rand -hex 32`. Nếu đổi secret, token license đã cấp phải được cấp lại.
+2. Giữ `ADMIN_PASSWORD` và `MANUS_JWT_SECRET` hiện có nếu đã cấu hình. Khuyến nghị mật khẩu 12+ ký tự và secret ngẫu nhiên 32+ ký tự (có thể tạo bằng `openssl rand -hex 32`); độ dài ngắn hơn chỉ tạo cảnh báo, không dừng server. Nếu biến chưa có giá trị, chức năng liên quan bị vô hiệu hóa để bảo đảm an toàn. Nếu đổi secret, token license đã cấp phải được cấp lại.
 3. Đặt `APP_ORIGIN` đúng URL HTTPS công khai (không có dấu / cuối). Chỉ đặt `TRUST_PROXY_HOPS=1` nếu đúng một proxy tin cậy đứng trước server và không có đường truy cập trực tiếp; nếu không, điều chỉnh theo topology thực tế. `CORS_ORIGINS` chỉ gồm các origin thực sự tin cậy.
 4. Giữ `MONGODB_URI` và `MONGODB_DB_NAME` cũ; đảm bảo MongoDB Atlas/replica set có quyền tạo index, dùng transaction và đủ quyền đọc/ghi. Tự động tạo collection/TTL index adminSessions khi kết nối.
 5. Build/deploy, kiểm tra health, login, tạo key thử, activate trên một thiết bị, reset HWID và bật/tắt raw file. Chỉ thực hiện kiểm thử DB trên key thử nghiệm trước khi dùng dữ liệu thật.

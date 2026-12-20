@@ -18,7 +18,8 @@ import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, publicProcedure, router } from "./_core/trpc";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { ADMIN_SESSION_COOKIE, ADMIN_SESSION_MAX_AGE, createAdminSession, isAdminPasswordValid, revokeAdminSession } from "./_core/adminAuth";
-import { COOKIE_NAME } from "@shared/const";
+import { ENV } from "./_core/env";
+import type { TrpcContext } from "./_core/context";
 
 const statusSchema = z.enum(["unactivated", "active", "exhausted", "expired", "revoked"]);
 
@@ -34,20 +35,23 @@ function publicKeyView(key: Awaited<ReturnType<typeof getLicenseKeyById>> | unde
   return { ...key, status: getKeyStatus(key) };
 }
 
+async function logoutAdmin(ctx: TrpcContext) {
+  await revokeAdminSession(parseCookieHeader(ctx.req.headers.cookie ?? "")[ADMIN_SESSION_COOKIE]);
+  ctx.res.clearCookie(ADMIN_SESSION_COOKIE, getSessionCookieOptions(ctx.req));
+  return { success: true } as const;
+}
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
-    logout: publicProcedure.mutation(({ ctx }) => {
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      return { success: true } as const;
-    }),
+    logout: publicProcedure.mutation(({ ctx }) => logoutAdmin(ctx)),
   }),
   admin: router({
     login: publicProcedure
       .input(z.object({ password: z.string().min(1).max(256) }))
       .mutation(async ({ ctx, input }) => {
+        if (!ENV.cookieSecret || !ENV.adminPassword) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Đăng nhập admin chưa được cấu hình trên server." });
         if (!isAdminPasswordValid(input.password)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Mật khẩu admin không chính xác." });
         const token = await createAdminSession();
         ctx.res.cookie(ADMIN_SESSION_COOKIE, token, {
@@ -56,12 +60,7 @@ export const appRouter = router({
         });
         return { success: true } as const;
       }),
-    logout: publicProcedure.mutation(async ({ ctx }) => {
-      await revokeAdminSession(parseCookieHeader(ctx.req.headers.cookie ?? "")[ADMIN_SESSION_COOKIE]);
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(ADMIN_SESSION_COOKIE, cookieOptions);
-      return { success: true } as const;
-    }),
+    logout: publicProcedure.mutation(({ ctx }) => logoutAdmin(ctx)),
   }),
   keys: router({
     activate: publicProcedure

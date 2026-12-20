@@ -158,7 +158,7 @@ function AdminLoginPanel({ onClose }: { onClose: () => void }) {
 }
 
 function PublicLanding() {
-  const [showLogin, setShowLogin] = useState(false);
+  const [showLogin, setShowLogin] = useState(() => new URLSearchParams(window.location.search).get("login") === "admin");
   return (
     <div className="public-page">
       <header className="public-nav shell-width">

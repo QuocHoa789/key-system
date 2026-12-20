@@ -5,7 +5,6 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { createServer } from "http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
-import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { registerLicenseApi } from "../licenseApi";
@@ -82,9 +81,10 @@ async function startServer() {
   const proxyHops = Number(process.env.TRUST_PROXY_HOPS ?? "0");
   if (!Number.isInteger(proxyHops) || proxyHops < 0 || proxyHops > 5) throw new Error("Invalid TRUST_PROXY_HOPS");
   app.set("trust proxy", proxyHops);
-  if (ENV.isProduction && (ENV.cookieSecret.length < 32 || ENV.adminPassword.length < 12)) {
-    throw new Error("Production requires MANUS_JWT_SECRET (32+ characters) and ADMIN_PASSWORD (12+ characters)");
-  }
+  if (!ENV.cookieSecret) console.warn("[Config] MANUS_JWT_SECRET missing: admin login and license tokens are unavailable.");
+  if (!ENV.adminPassword) console.warn("[Config] ADMIN_PASSWORD missing: admin login is unavailable.");
+  if (ENV.isProduction && ENV.cookieSecret && ENV.cookieSecret.length < 32) console.warn("[Config] A signing secret of at least 32 characters is recommended.");
+  if (ENV.isProduction && ENV.adminPassword && ENV.adminPassword.length < 12) console.warn("[Config] An admin password of at least 12 characters is recommended.");
   app.use(securityHeaders());
   app.use((req, res, next) => {
     const requestId = crypto.randomUUID();
@@ -127,7 +127,6 @@ async function startServer() {
   app.use(express.json({ limit: "64kb" }));
   app.use(express.urlencoded({ limit: "64kb", extended: false }));
   registerLicenseApi(app);
-  registerOAuthRoutes(app);
   app.use(
     "/api/trpc",
     createExpressMiddleware({
@@ -136,6 +135,7 @@ async function startServer() {
       allowBatching: false,
     })
   );
+  app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
   if (ENV.isProduction) {
     serveStatic(app);
   } else {

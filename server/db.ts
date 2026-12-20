@@ -81,7 +81,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
   const existing = await db.collection<User>("users").findOne({ openId: user.openId });
   const fields = Object.fromEntries(Object.entries(user).filter(([key, value]) =>
     !["id", "openId", "createdAt", "role"].includes(key) && value !== undefined));
-  const role = user.role ?? (user.openId === ENV.ownerOpenId ? "admin" : "user");
+  const role = user.role ?? "user";
   if (existing) {
     await db.collection<User>("users").updateOne({ openId: user.openId }, { $set: { ...fields, updatedAt: now, ...(user.role ? { role } : {}) } });
   } else {

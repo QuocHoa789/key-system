@@ -110,6 +110,7 @@ export function registerLicenseApi(app: Express) {
   app.post("/api/v1/license/activate", activateLimiter, async (req, res) => {
     const parsed = activateBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ success: false, reason: "invalid_request" });
+    if (!ENV.cookieSecret) return res.status(503).json({ success: false, reason: "service_unavailable" });
     try {
       const result = await activateLicenseKey({
         key: normalizedKey(parsed.data.key),
