@@ -1,3 +1,4 @@
+import { verifyTurnstile } from "./_core/turnstile";
 import { parse as parseCookieHeader } from "cookie";
 import { randomInt } from "node:crypto";
 import { TRPCError } from "@trpc/server";
@@ -44,13 +45,15 @@ async function logoutAdmin(ctx: TrpcContext) {
 export const appRouter = router({
   system: systemRouter,
   auth: router({
+    turnstile: publicProcedure.query((): {sitekey:string} => { throw new TRPCError({code:"FORBIDDEN",message:"Vui lòng dùng giao diện trên Cloudflare Worker."}); }),
     me: publicProcedure.query(opts => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => logoutAdmin(ctx)),
   }),
   admin: router({
     login: publicProcedure
-      .input(z.object({ password: z.string().min(1).max(256) }))
+      .input(z.object({ captcha: z.string().min(1).max(2048), password: z.string().min(1).max(256) }))
       .mutation(async ({ ctx, input }) => {
+        verifyTurnstile(ctx.req, "admin_login", input);
         if (!ENV.cookieSecret || !ENV.adminPassword) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Đăng nhập admin chưa được cấu hình trên server." });
         if (!isAdminPasswordValid(input.password)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Mật khẩu admin không chính xác." });
         let token: string;
@@ -68,8 +71,9 @@ export const appRouter = router({
   }),
   keys: router({
     activate: publicProcedure
-      .input(z.object({ key: z.string().trim().min(3).max(128), fingerprint: z.string().trim().min(8).max(160) }))
+      .input(z.object({ captcha: z.string().min(1).max(2048), key: z.string().trim().min(3).max(128), fingerprint: z.string().trim().min(8).max(160) }))
       .mutation(async ({ ctx, input }) => {
+        verifyTurnstile(ctx.req, "web_activate", input);
         const result = await activateLicenseKey({
           key: input.key.toLowerCase(),
           fingerprint: input.fingerprint,

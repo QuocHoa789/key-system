@@ -1,5 +1,5 @@
 // Shared API proxy. Express and MongoDB remain on the configured server.
-export async function onRequest({request,env,next}) {
+export async function onRequest({request,env,next,attestation}) {
   const url = new URL(request.url);
   if (url.pathname === "/api/platform/config.js") return next();
   function fail(status,message) {
@@ -20,6 +20,10 @@ export async function onRequest({request,env,next}) {
   for (const name of ["accept","content-type","authorization","origin","user-agent",
     "x-keyforge-request","x-file-name","x-original-name"]) {
     if (request.headers.has(name)) headers.set(name,request.headers.get(name));
+  }
+  if(attestation){
+    headers.set("x-kf-time",attestation.stamp);
+    headers.set("x-kf-proof",attestation.proof);
   }
   const cookie = (request.headers.get("cookie") || "").split(";").map(x=>x.trim())
     .find(x=>x.startsWith("keyforge_admin_session="));

@@ -1,5 +1,6 @@
 {
-  "name": "keyforge-prism",
+  "name": "key-system",
+  "keep_vars": true,
   "compatibility_date": "2025-10-01",
   "main": "./worker.js",
   "assets": {

@@ -1,3 +1,4 @@
+import { useCaptcha } from "@/components/Turnstile";
 import * as Editor from "@radix-ui/react-dialog";
 
 import { useEffect, useMemo, useState } from "react";
@@ -93,7 +94,9 @@ function Logo({ compact = false }: { compact?: boolean }) {
 function PublicActivation() {
   const [keyValue, setKeyValue] = useState("");
   const [result, setResult] = useState<{ ok: boolean; message: string; code?: string } | null>(null);
+  const captcha = useCaptcha("web_activate");
   const activation = trpc.keys.activate.useMutation({
+    onSettled: captcha.reset,
     onSuccess: data => setResult(data),
     onError: error => setResult({ ok: false, message: error.message }),
   });
@@ -101,9 +104,9 @@ function PublicActivation() {
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!keyValue.trim()) return;
+    if (!captcha.token || activation.isPending || !keyValue.trim()) return;
     setResult(null);
-    activation.mutate({ key: keyValue.trim().toLowerCase(), fingerprint });
+    activation.mutate({ captcha: captcha.token, key: keyValue.trim().toLowerCase(), fingerprint });
   };
 
   return (
@@ -120,7 +123,8 @@ function PublicActivation() {
           <input id="license-key" value={keyValue} onChange={event => setKeyValue(event.target.value.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24))} placeholder="Nhập mã của bạn" maxLength={24} autoComplete="off" spellCheck={false} />
           <span className="input-hint">{keyValue.length}/24</span>
         </div>
-        <Button type="submit" className="activate-button" disabled={activation.isPending || !keyValue.trim()}>
+        {captcha.widget}
+        <Button type="submit" className="activate-button" disabled={!captcha.token || activation.isPending || !keyValue.trim()}>
           {activation.isPending ? <RefreshCw size={16} className="spin" /> : <Zap size={16} />}
           {activation.isPending ? "Đang xác thực..." : "Kích hoạt"}
           
@@ -140,7 +144,9 @@ function PublicActivation() {
 
 function AdminLoginPanel({ onClose }: { onClose: () => void }) {
   const [password, setPassword] = useState("");
+  const captcha = useCaptcha("admin_login");
   const login = trpc.admin.login.useMutation({
+    onError: captcha.reset,
     onSuccess: () => window.location.reload(),
   });
 
@@ -151,10 +157,11 @@ function AdminLoginPanel({ onClose }: { onClose: () => void }) {
       <h2>Đăng nhập</h2>
       <p></p>
     </div>
-    <form className="activation-form" onSubmit={event => { event.preventDefault(); if (password) login.mutate({ password }); }}>
+    <form className="activation-form" onSubmit={event => { event.preventDefault(); if (password && captcha.token && !login.isPending) login.mutate({ password, captcha: captcha.token }); }}>
       <label className="field-label" htmlFor="admin-password">Mật khẩu</label>
       <div className="key-input-wrap"><ShieldCheck size={18} /><input id="admin-password" autoFocus type="password" value={password} maxLength={256} onChange={event => setPassword(event.target.value)} placeholder="Nhập mật khẩu admin" autoComplete="current-password" /></div>
-      <Button className="activate-button" type="submit" disabled={login.isPending || !password}><LogIn size={18} /> {login.isPending ? "Đang xác thực..." : "Đăng nhập"}</Button>
+      {captcha.widget}
+      <Button className="activate-button" type="submit" disabled={!captcha.token || login.isPending || !password}><LogIn size={18} /> {login.isPending ? "Đang xác thực..." : "Đăng nhập"}</Button>
     </form>
     {login.isError && <div className="activation-result result-error" role="alert"><AlertTriangle size={18} /><div>{login.error.message}</div></div>}
     <div className="activation-footnote"><Clock3 size={17} /> Phiên quản trị hết hạn sau 8 giờ.</div>
