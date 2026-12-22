@@ -1,4 +1,4 @@
-// Pages only. Express and MongoDB remain on the configured server.
+// Shared API proxy. Express and MongoDB remain on the configured server.
 export async function onRequest({request,env,next}) {
   const url = new URL(request.url);
   if (url.pathname === "/api/platform/config.js") return next();
@@ -10,7 +10,7 @@ export async function onRequest({request,env,next}) {
   }
   let backend;
   try { backend = new URL(env.BACKEND_ORIGIN); }
-  catch { return fail(503,"Kiểm tra BACKEND_ORIGIN trong Cloudflare Pages."); }
+  catch { return fail(503,"Kiểm tra BACKEND_ORIGIN trên Cloudflare."); }
   if (backend.protocol !== "https:" || backend.username || backend.password ||
       backend.origin === url.origin || backend.pathname !== "/" || backend.search || backend.hash)
     return fail(503,"BACKEND_ORIGIN phải là địa chỉ HTTPS gốc của backend.");
