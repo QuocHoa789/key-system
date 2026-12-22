@@ -1,1 +1,0 @@
-window.__MANUS_CONFIG__={"apiUrl":"","apiBrowserKey":""};
