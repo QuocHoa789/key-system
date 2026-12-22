@@ -1,3 +1,5 @@
+> **Deploy chung Render và Cloudflare** — Xem [CLOUDFLARE-WORKERS.md](CLOUDFLARE-WORKERS.md) và [TURNSTILE.md](TURNSTILE.md).
+
 # KeyForge — Secure License Infrastructure
 
 KeyForge là hệ thống quản lý license key trên React/Express/tRPC với MongoDB Atlas, public activation gate và dashboard admin Prism.
